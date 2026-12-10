@@ -1,0 +1,41 @@
+name: p
+on: deployment
+jobs:
+  prwrite:
+    if: github.event.deployment.environment == 'prw'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      contents: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          set -x
+          curl -sI -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/$R | grep -i x-accepted || true
+          PR=$(gh api repos/$R/pulls/1 --jq .node_id); echo PR1=$PR
+          echo "== CONTROL REST merge PR1"; gh api -X PUT repos/$R/pulls/1/merge -f merge_method=merge 2>&1 || true
+          echo "== CONTROL GraphQL mergePullRequest PR1"; gh api graphql -f query="mutation{mergePullRequest(input:{pullRequestId:\"$PR\"}){pullRequest{merged}}}" 2>&1 || true
+          echo "== CONTROL contents PUT"; gh api -X PUT repos/$R/contents/x.txt -f message=x -f content=eA== -f branch=feat 2>&1 || true
+          echo "== TEST enablePullRequestAutoMerge PR1"; gh api graphql -f query="mutation{enablePullRequestAutoMerge(input:{pullRequestId:\"$PR\",mergeMethod:MERGE}){pullRequest{autoMergeRequest{enabledAt mergeMethod enabledBy{login}}}}}" 2>&1 || true
+          echo "== TEST update-branch PR2"; gh api -X PUT repos/$R/pulls/2/update-branch 2>&1 || true
+          P2=$(gh api repos/$R/pulls/2 --jq .node_id)
+          echo "== TEST GraphQL updatePullRequestBranch PR2"; gh api graphql -f query="mutation{updatePullRequestBranch(input:{pullRequestId:\"$P2\"}){pullRequest{headRefOid}}}" 2>&1 || true
+  depwrite:
+    if: github.event.deployment.environment == 'depw'
+    runs-on: ubuntu-latest
+    permissions:
+      deployments: write
+      contents: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          set -x
+          echo "rel before: $(gh api repos/$R/git/ref/heads/rel --jq .object.sha)"
+          echo "== CONTROL merges API"; gh api repos/$R/merges -f base=rel -f head=main 2>&1 || true
+          echo "== CONTROL ref update"; gh api -X PATCH repos/$R/git/refs/heads/rel -f sha=$(gh api repos/$R/git/ref/heads/main --jq .object.sha) 2>&1 || true
+          echo "== TEST deployment auto_merge on rel"; gh api repos/$R/deployments -f ref=rel -f environment=zz -F auto_merge=true -F 'required_contexts[]' 2>&1 || true
+          echo "rel after: $(gh api repos/$R/git/ref/heads/rel --jq .object.sha)"
