@@ -1,0 +1,41 @@
+name: p3
+on: deployment
+jobs:
+  actionsw:
+    if: github.event.deployment.environment == 'p3'
+    runs-on: ubuntu-latest
+    permissions: {actions: write, contents: read}
+    steps:
+      - env: {GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}"}
+        run: |
+          t(){ echo "-- $*"; gh api "$@" 2>&1 | head -c 400; echo; }
+          t -X PUT repos/$R/actions/permissions/workflow -f default_workflow_permissions=write -F can_approve_pull_request_reviews=true
+          t -X PUT repos/$R/actions/permissions -F enabled=true -f allowed_actions=all
+          t -X PUT repos/$R/actions/oidc/customization/sub -F use_default=false -f 'include_claim_keys[]=repo'
+          t -X PUT repos/$R/actions/permissions/access -f access_level=user
+          t -X PUT repos/$R/actions/permissions/fork-pr-contributor-approval -f approval_policy=first_time_contributors
+          t repos/$R/actions/variables -f name=V1 -f value=x
+          t repos/$R/actions/runners/registration-token -X POST
+  pagesw:
+    if: github.event.deployment.environment == 'p3'
+    runs-on: ubuntu-latest
+    permissions: {pages: write, contents: read}
+    steps:
+      - env: {GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}"}
+        run: |
+          t(){ echo "-- $*"; gh api "$@" 2>&1 | head -c 400; echo; }
+          t repos/$R/pages -X POST -f 'source[branch]=main' -f 'source[path]=/'
+          t repos/$R/pages -X PUT -f 'source[branch]=rel' -f 'source[path]=/'
+          t repos/$R/pages
+  checksw:
+    if: github.event.deployment.environment == 'p3'
+    runs-on: ubuntu-latest
+    permissions: {checks: write, statuses: write, issues: write, contents: read}
+    steps:
+      - env: {GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}"}
+        run: |
+          t(){ echo "-- $*"; gh api "$@" 2>&1 | head -c 400; echo; }
+          t -X PATCH repos/$R -f description=pwn
+          t -X PUT repos/$R/topics -f 'names[]=pwn'
+          t -X POST repos/$R/autolinks -f key_prefix=ZZ- -f url_template='https://example.com/<num>'
+          t -X PATCH repos/$R/pulls/2 -f base=rel
