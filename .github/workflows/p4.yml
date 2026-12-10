@@ -1,0 +1,27 @@
+name: p4
+on: deployment
+jobs:
+  issuesw:
+    if: github.event.deployment.environment == 'p4'
+    runs-on: ubuntu-latest
+    permissions: {issues: write, contents: read}
+    steps:
+      - env: {GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}"}
+        run: |
+          RID=$(gh api repos/$R --jq .node_id); OID=$(gh api repos/$R/git/ref/heads/main --jq .object.sha)
+          I=$(gh api repos/$R/issues/3 --jq .node_id)
+          echo "-- CONTROL createRef"; gh api graphql -f query="mutation{createRef(input:{repositoryId:\"$RID\",name:\"refs/heads/ctl-issues\",oid:\"$OID\"}){ref{name}}}" 2>&1 || true
+          echo "-- TEST createLinkedBranch"; gh api graphql -f query="mutation{createLinkedBranch(input:{issueId:\"$I\",oid:\"$OID\",name:\"linked-by-issues-token\"}){linkedBranch{ref{name target{oid}}}}}" 2>&1 || true
+          echo "-- check"; gh api repos/$R/git/ref/heads/linked-by-issues-token 2>&1 || true
+  prw:
+    if: github.event.deployment.environment == 'p4'
+    runs-on: ubuntu-latest
+    permissions: {pull-requests: write, contents: read}
+    steps:
+      - env: {GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}"}
+        run: |
+          P=$(gh api repos/$R/pulls/1 --jq .node_id)
+          echo "-- TEST revertPullRequest"; gh api graphql -f query="mutation{revertPullRequest(input:{pullRequestId:\"$P\",title:\"revert by pr token\"}){revertPullRequest{number headRefName} }}" 2>&1 || true
+          echo "-- check branches"; gh api repos/$R/branches --jq '.[].name' 2>&1 || true
+          RID=$(gh api repos/$R --jq .node_id)
+          echo "-- TEST createPullRequest head=old"; gh api graphql -f query="mutation{createPullRequest(input:{repositoryId:\"$RID\",baseRefName:\"rel\",headRefName:\"old\",title:\"x\"}){pullRequest{number}}}" 2>&1 || true
