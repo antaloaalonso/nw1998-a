@@ -1,0 +1,21 @@
+name: p2
+on: deployment
+jobs:
+  depwrite:
+    if: github.event.deployment.environment == 'depw2'
+    runs-on: ubuntu-latest
+    permissions:
+      deployments: write
+      contents: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          for b in rel2 rel3; do
+            echo "=== target $b"
+            echo "$b before: $(gh api repos/$R/git/ref/heads/$b --jq .object.sha)"
+            echo "-- CONTROL merges API"; gh api repos/$R/merges -f base=$b -f head=main 2>&1 || true
+            echo "-- TEST deployment auto_merge"; gh api repos/$R/deployments -f ref=$b -f environment=zz -F auto_merge=true -F 'required_contexts[]' 2>&1 || true
+            echo "$b after: $(gh api repos/$R/git/ref/heads/$b --jq .object.sha)"
+          done
